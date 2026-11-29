@@ -44,6 +44,26 @@ npm test -- --watch=false
 Para una base nueva, `npx prisma db seed` requiere `SEED_ADMIN_PASSWORD` configurada localmente.
 No se publica una contraseña predeterminada ni se debe ejecutar el seed sobre datos existentes sin revisar su alcance.
 
+### MySQL en Aiven
+
+La aplicación puede conectarse al servicio MySQL de Aiven con estos datos:
+
+| Campo | Valor |
+| --- | --- |
+| Host | `mysql-21a7c1a9-guarachiramosv-2837.g.aivencloud.com` |
+| Puerto | `12925` |
+| Base de datos | `defaultdb` |
+| Usuario | `avnadmin` |
+| SSL | Requerido |
+
+Descarga el certificado CA desde la consola de Aiven y guárdalo localmente como `prx-backend/ca.pem`. Configura `DATABASE_URL` en `prx-backend/.env` con el formato siguiente; reemplaza el marcador con la contraseña de Aiven codificada para URL:
+
+```env
+DATABASE_URL="mysql://avnadmin:<CONTRASENA_AIVEN_CODIFICADA>@mysql-21a7c1a9-guarachiramosv-2837.g.aivencloud.com:12925/defaultdb?sslcert=../ca.pem&sslaccept=strict"
+```
+
+No subas la contraseña, el archivo `.env` ni el certificado local a GitHub. Para un despliegue, configura `DATABASE_URL` como variable secreta en el servicio de hosting. Desde `prx-backend`, ejecuta `npm run migrate:deploy` para aplicar las migraciones.
+
 ## Documentación
 
 `prx-documentation` contiene los documentos de Sprint 1 y Sprint 2.

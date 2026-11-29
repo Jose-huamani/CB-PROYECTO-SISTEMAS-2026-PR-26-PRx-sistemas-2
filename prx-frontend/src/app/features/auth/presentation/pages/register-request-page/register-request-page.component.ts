@@ -74,6 +74,7 @@ export class RegisterRequestPageComponent {
       .subscribe({
         next: (response) => {
           this.handleRegisterRequestSuccess(
+            request.email,
             getApiNotificationMessage(response, AUTH_MESSAGES.REGISTER_REQUEST.SUCCESS),
           );
         },
@@ -94,10 +95,14 @@ export class RegisterRequestPageComponent {
     this.notificationService.warn('Formulario', UI_MESSAGES.FORM.INVALID_GENERIC);
   }
 
-  private handleRegisterRequestSuccess(message: NotificationMessage): void {
+  private handleRegisterRequestSuccess(email: string, message: NotificationMessage): void {
     this.notificationService.success('Registro', message);
 
-    void this.router.navigateByUrl('/');
+    void this.router.navigate(['/auth/confirm-register'], {
+      queryParams: {
+        email,
+      },
+    });
   }
 
   private handleRegisterRequestError(message: NotificationMessage): void {
