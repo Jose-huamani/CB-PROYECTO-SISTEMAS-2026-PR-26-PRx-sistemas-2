@@ -1,7 +1,7 @@
 import { Injectable, inject } from '@angular/core';
 import { finalize, Observable, tap } from 'rxjs';
 
-import { NoteApi } from '@features/notes/infrastructure/api/note.api';
+import { NoteApiContract } from '@features/notes/domain/contracts/note-api.contract';
 import { NoteStore } from '@features/notes/infrastructure/store/note.store';
 import { ApiResponseModel } from '@shared/models/api-response.model';
 import { PaginatedResponseModel } from '@shared/models/paginated-response.model';
@@ -14,7 +14,7 @@ import { UpdateNoteRequest } from '@features/notes/domain/requests/update-note.r
   providedIn: 'root',
 })
 export class NoteFacade {
-  private readonly noteApi = inject(NoteApi);
+  private readonly noteApi = inject(NoteApiContract);
   private readonly noteStore = inject(NoteStore);
 
   readonly notes = this.noteStore.notes;
@@ -37,16 +37,10 @@ export class NoteFacade {
           | NoteModel[]
           | undefined;
 
-        const items = Array.isArray(rawData) ? rawData : rawData?.items ?? [];
-        const total = Array.isArray(rawData)
-          ? items.length
-          : rawData?.total ?? 0;
-        const currentPage = Array.isArray(rawData)
-          ? page
-          : rawData?.page ?? page;
-        const currentLimit = Array.isArray(rawData)
-          ? limit
-          : rawData?.limit ?? limit;
+        const items = Array.isArray(rawData) ? rawData : (rawData?.items ?? []);
+        const total = Array.isArray(rawData) ? items.length : (rawData?.total ?? 0);
+        const currentPage = Array.isArray(rawData) ? page : (rawData?.page ?? page);
+        const currentLimit = Array.isArray(rawData) ? limit : (rawData?.limit ?? limit);
 
         this.noteStore.setNotes({
           items,
@@ -83,9 +77,9 @@ export class NoteFacade {
     files: File[],
   ): Observable<ApiResponseModel<NoteModel>> {
     return this.executeWithActionLoading(
-      this.noteApi.update(id, data, files).pipe(
-        tap((response) => this.noteStore.setNote(response.data ?? null)),
-      ),
+      this.noteApi
+        .update(id, data, files)
+        .pipe(tap((response) => this.noteStore.setNote(response.data ?? null))),
     );
   }
 

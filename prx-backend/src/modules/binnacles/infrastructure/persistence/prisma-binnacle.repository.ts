@@ -26,7 +26,7 @@ export class PrismaBinnacleRepository implements BinnacleRepository {
       this.prisma.binnacle.count({ where: { status: 1, userId } }),
     ]);
     return {
-      items: items.map(BinnaclePrismaMapper.toDomain),
+      items: items.map((item) => BinnaclePrismaMapper.toDomain(item)),
       total,
       page,
       limit,
@@ -51,6 +51,23 @@ export class PrismaBinnacleRepository implements BinnacleRepository {
     const binnacle = await this.prisma.binnacle.findFirst({
       where: { id, status: 1 },
     });
+    return binnacle ? BinnaclePrismaMapper.toDomain(binnacle) : null;
+  }
+
+  async findActiveByUserIdAndName(
+    userId: number,
+    name: string,
+    excludeId?: number,
+  ): Promise<BinnacleEntity | null> {
+    const binnacle = await this.prisma.binnacle.findFirst({
+      where: {
+        userId,
+        name,
+        status: 1,
+        id: excludeId === undefined ? undefined : { not: excludeId },
+      },
+    });
+
     return binnacle ? BinnaclePrismaMapper.toDomain(binnacle) : null;
   }
 

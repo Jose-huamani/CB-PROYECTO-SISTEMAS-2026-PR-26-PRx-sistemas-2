@@ -1,10 +1,15 @@
 import { CommonModule } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, computed, ElementRef, inject, OnDestroy, OnInit, signal, ViewChild } from '@angular/core';
-import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
-import { FormControl, FormGroup, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
+import { Component, computed, inject, OnDestroy, OnInit, signal } from '@angular/core';
+import {
+  FormControl,
+  FormGroup,
+  FormsModule,
+  ReactiveFormsModule,
+  Validators,
+} from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
-import { catchError, finalize, firstValueFrom, forkJoin, map, of, switchMap } from 'rxjs';
+import { finalize, forkJoin, map, of, switchMap } from 'rxjs';
 
 import { NotificationService } from '@core/services/notification.service';
 import { AuthFacade } from '@features/auth/application/facades/auth.facade';
@@ -17,6 +22,8 @@ import { RepositoryFacade } from '@features/repositories/application/facades/rep
 import { RepositoryModel } from '@features/repositories/domain/models/repository.model';
 import { getApiErrorNotificationMessage } from '@shared/utils/api-notification.util';
 import { AppConfirmService } from '@core/services/confirm-dialog.service';
+import { WebLinkService } from '@shared/services/web-link.service';
+import { NOTE_LIMITS } from '@features/notes/constants/note-limits.constants';
 
 interface ExistingFileView extends NoteFileModel {
   url?: string;
@@ -31,10 +38,6 @@ interface ImageDraft {
   sourceFileId?: number;
 }
 
-const MAX_NOTE_FILES = 5;
-const MAX_FILE_SIZE = 50 * 1024 * 1024;
-const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
-
 @Component({
   selector: 'app-note-detail-page',
   standalone: true,
@@ -43,15 +46,6 @@ const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
   styleUrl: './note-detail-page.component.scss',
 })
 export class NoteDetailPageComponent implements OnInit, OnDestroy {
-  @ViewChild('documentDialog', { static: true }) private documentDialog!: ElementRef<HTMLDialogElement>;
-  private readonly sanitizer = inject(DomSanitizer);
-  private readonly documentUrls = new Set<string>();
-  private documentRequest?: AbortController;
-  private pdfObjectUrl?: string;
-  protected readonly documentPreview = signal<SafeResourceUrl | null>(null);
-  protected readonly documentName = signal('');
-  protected readonly openingDocument = signal(false);
-  protected readonly documentError = signal('');
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly noteFacade = inject(NoteFacade);
@@ -59,6 +53,7 @@ export class NoteDetailPageComponent implements OnInit, OnDestroy {
   private readonly authFacade = inject(AuthFacade);
   private readonly notifications = inject(NotificationService);
   private readonly confirmService = inject(AppConfirmService);
+  private readonly webLinks = inject(WebLinkService);
 
   protected readonly note = signal<NoteModel | null>(null);
   protected readonly repository = signal<RepositoryModel | null>(null);
@@ -78,15 +73,24 @@ export class NoteDetailPageComponent implements OnInit, OnDestroy {
   protected newLinkUrl = '';
 
   protected readonly form = new FormGroup({
-    title: new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.maxLength(150)] }),
-    content: new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.maxLength(65535)] }),
+    title: new FormControl('', {
+      nonNullable: true,
+      validators: [Validators.required, Validators.maxLength(150)],
+    }),
+    content: new FormControl('', {
+      nonNullable: true,
+      validators: [Validators.required, Validators.maxLength(65535)],
+    }),
   });
 
   protected readonly canEdit = computed(() => {
     const repository = this.repository();
     const userId = this.authFacade.currentUser()?.id;
-    return !!repository && !!userId &&
-      (repository.ownerUserId === userId || !!repository.currentUserRepository);
+    return (
+      !!repository &&
+      !!userId &&
+      (repository.ownerUserId === userId || !!repository.currentUserRepository)
+    );
   });
 
   ngOnInit(): void {
@@ -96,30 +100,33 @@ export class NoteDetailPageComponent implements OnInit, OnDestroy {
       return;
     }
 
-    this.noteFacade.findById(noteId).pipe(
-      switchMap((response) => {
-        const note = response.data;
-        if (!note) throw new Error('NOTE_NOT_FOUND');
-        this.setNote(note);
-        return this.repositoryFacade.findById(note.repositoryId);
-      }),
-      finalize(() => this.loading.set(false)),
-    ).subscribe({
-      next: (response) => {
-        if (response.data) this.repository.set(response.data);
-        this.loadFileUrls();
-      },
-      error: (error: HttpErrorResponse) => {
-        this.notifications.error('Notas', getApiErrorNotificationMessage(error, NOTES_MESSAGES.LOAD_ERROR));
-        this.back();
-      },
-    });
+    this.noteFacade
+      .findById(noteId)
+      .pipe(
+        switchMap((response) => {
+          const note = response.data;
+          if (!note) throw new Error('NOTE_NOT_FOUND');
+          this.setNote(note);
+          return this.repositoryFacade.findById(note.repositoryId);
+        }),
+        finalize(() => this.loading.set(false)),
+      )
+      .subscribe({
+        next: (response) => {
+          if (response.data) this.repository.set(response.data);
+          this.loadFileUrls();
+        },
+        error: (error: HttpErrorResponse) => {
+          this.notifications.error(
+            'Notas',
+            getApiErrorNotificationMessage(error, NOTES_MESSAGES.LOAD_ERROR),
+          );
+          this.back();
+        },
+      });
   }
 
   ngOnDestroy(): void {
-    this.documentRequest?.abort();
-    this.documentDialog?.nativeElement.close();
-    this.documentUrls.forEach((url) => URL.revokeObjectURL(url));
     this.newImages().forEach((image) => URL.revokeObjectURL(image.previewUrl));
   }
 
@@ -137,11 +144,13 @@ export class NoteDetailPageComponent implements OnInit, OnDestroy {
     this.newAttachments.set([]);
     this.newImages().forEach((image) => URL.revokeObjectURL(image.previewUrl));
     this.newImages.set([]);
-    this.existingFiles.set(note.files.map((file) => ({
-      ...file,
-      isImage: this.isImageName(file.name),
-      url: this.existingFiles().find((item) => item.id === file.id)?.url,
-    })));
+    this.existingFiles.set(
+      note.files.map((file) => ({
+        ...file,
+        isImage: this.isImageName(file.name),
+        url: this.existingFiles().find((item) => item.id === file.id)?.url,
+      })),
+    );
     this.editing.set(false);
   }
 
@@ -170,7 +179,10 @@ export class NoteDetailPageComponent implements OnInit, OnDestroy {
       return;
     }
     if (title.length > 200) {
-      this.notifications.warn('Notas', 'El título de la tarea no puede superar los 200 caracteres.');
+      this.notifications.warn(
+        'Notas',
+        'El título de la tarea no puede superar los 200 caracteres.',
+      );
       return;
     }
     this.tasks.update((tasks) => [...tasks, { id: crypto.randomUUID(), title, completed: false }]);
@@ -187,12 +199,12 @@ export class NoteDetailPageComponent implements OnInit, OnDestroy {
   }
 
   protected addLink(): void {
-    const url = this.normalizeUrl(this.newLinkUrl);
+    const url = this.webLinks.normalize(this.newLinkUrl);
     if (!url) {
       this.notifications.warn('Notas', 'Ingresa una URL.');
       return;
     }
-    if (!this.isValidUrl(url)) {
+    if (!this.webLinks.isValid(url)) {
       this.notifications.warn('Notas', 'Ingresa una URL válida.');
       return;
     }
@@ -216,19 +228,29 @@ export class NoteDetailPageComponent implements OnInit, OnDestroy {
 
   protected toggleTask(task: NoteTaskModel): void {
     if (!this.canEdit() || this.saving()) return;
-    this.tasks.update((tasks) => tasks.map((item) => item.id === task.id ? { ...item, completed: !item.completed } : item));
+    this.tasks.update((tasks) =>
+      tasks.map((item) => (item.id === task.id ? { ...item, completed: !item.completed } : item)),
+    );
     if (!this.editing()) this.persist(false);
   }
 
   protected selectAttachments(event: Event): void {
     const input = event.target as HTMLInputElement;
-    this.appendFiles(Array.from(input.files ?? []).filter((file) => !file.type.startsWith('image/')), false);
+    this.appendFiles(
+      Array.from(input.files ?? []).filter((file) => !file.type.startsWith('image/')),
+      false,
+    );
     input.value = '';
   }
 
   protected selectImages(event: Event): void {
     const input = event.target as HTMLInputElement;
-    this.appendFiles(Array.from(input.files ?? []).filter((file) => IMAGE_TYPES.includes(file.type)), true);
+    this.appendFiles(
+      Array.from(input.files ?? []).filter((file) =>
+        NOTE_LIMITS.EDITABLE_IMAGE_TYPES.some((type) => type === file.type),
+      ),
+      true,
+    );
     input.value = '';
   }
 
@@ -270,7 +292,6 @@ export class NoteDetailPageComponent implements OnInit, OnDestroy {
     if (!file.url) return;
     try {
       const response = await fetch(file.url);
-      if (!response.ok) throw new Error('IMAGE_DOWNLOAD_FAILED');
       const blob = await response.blob();
       const draft: ImageDraft = {
         id: crypto.randomUUID(),
@@ -288,93 +309,38 @@ export class NoteDetailPageComponent implements OnInit, OnDestroy {
   protected saveEditedImage(file: File): void {
     const current = this.imageBeingEdited();
     if (!current) return;
-    if (file.size > MAX_FILE_SIZE) {
-      this.notifications.warn('Notas', 'La imagen editada supera el límite de 50 MB.');
-      return;
-    }
     if (!current.sourceFileId) URL.revokeObjectURL(current.previewUrl);
-    const updated = { ...current, file, previewUrl: URL.createObjectURL(file), edited: true, sourceFileId: undefined };
+    const updated = {
+      ...current,
+      file,
+      previewUrl: URL.createObjectURL(file),
+      edited: true,
+      sourceFileId: undefined,
+    };
     if (current.sourceFileId) {
-      this.existingFiles.update((files) => files.filter((item) => item.id !== current.sourceFileId));
+      this.existingFiles.update((files) =>
+        files.filter((item) => item.id !== current.sourceFileId),
+      );
       this.newImages.update((images) => [...images, updated]);
     } else {
-      this.newImages.update((images) => images.map((image) => image.id === current.id ? updated : image));
+      this.newImages.update((images) =>
+        images.map((image) => (image.id === current.id ? updated : image)),
+      );
     }
     this.imageBeingEdited.set(null);
+    this.notifications.info(
+      'Imagen preparada',
+      'La edición se aplicó. Guarda la nota para confirmar los cambios.',
+    );
   }
 
   protected closeImageEditor(): void {
     this.imageBeingEdited.set(null);
   }
 
-  protected async download(file: ExistingFileView): Promise<void> {
-    const isPdf = /\.pdf$/i.test(file.name);
-    const isPreviewable = isPdf || file.isImage;
-    if (isPreviewable) {
-      this.closeDocument();
-      this.documentName.set(file.name);
-      this.documentError.set('');
-      this.openingDocument.set(true);
-      this.documentDialog.nativeElement.showModal();
-    }
-    const request = new AbortController();
-    if (isPreviewable) this.documentRequest = request;
-    try {
-      const url = file.url || (await firstValueFrom(this.noteFacade.downloadFile(file.id))).data?.url;
-      if (!url) throw new Error('FILE_URL_MISSING');
-      const response = await fetch(url, { signal: request.signal });
-      if (!response.ok) throw new Error('FILE_DOWNLOAD_FAILED');
-      const blob = await response.blob();
-      if (request.signal.aborted) return;
-      const objectUrl = URL.createObjectURL(isPdf ? new Blob([blob], { type: 'application/pdf' }) : blob);
-      this.documentUrls.add(objectUrl);
-      if (isPreviewable) {
-        this.pdfObjectUrl = objectUrl;
-        this.documentPreview.set(this.sanitizer.bypassSecurityTrustResourceUrl(objectUrl));
-      } else {
-        this.downloadBlob(objectUrl, file.name);
-        setTimeout(() => { URL.revokeObjectURL(objectUrl); this.documentUrls.delete(objectUrl); }, 60000);
-      }
-    } catch {
-      if (request.signal.aborted) return;
-      if (isPreviewable) this.documentError.set('No se pudo cargar el archivo. Cierra esta ventana y pulsa Reintentar archivos.');
-      else this.notifications.error('Notas', 'No se pudo descargar el archivo. Pulsa Reintentar archivos y vuelve a intentarlo.');
-    } finally {
-      if (this.documentRequest === request) this.openingDocument.set(false);
-    }
+  protected download(file: ExistingFileView): void {
+    if (file.url) window.open(file.url, '_blank', 'noopener');
   }
-
-  protected closeDocument(): void {
-    this.documentRequest?.abort();
-    this.documentRequest = undefined;
-    this.documentDialog?.nativeElement.close();
-    this.documentPreview.set(null);
-    this.openingDocument.set(false);
-    if (this.pdfObjectUrl) {
-      URL.revokeObjectURL(this.pdfObjectUrl);
-      this.documentUrls.delete(this.pdfObjectUrl);
-      this.pdfObjectUrl = undefined;
-    }
-  }
-
-  protected openDocumentInTab(): void {
-    if (this.pdfObjectUrl) window.open(this.pdfObjectUrl, '_blank', 'noopener,noreferrer');
-  }
-
-  protected downloadDocument(): void {
-    if (this.pdfObjectUrl) this.downloadBlob(this.pdfObjectUrl, this.documentName());
-  }
-
-  private downloadBlob(url: string, name: string): void {
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = name;
-    document.body.appendChild(anchor);
-    anchor.click();
-    anchor.remove();
-  }
-
-  protected retryFileUrls(): void { this.loadFileUrls(); }
 
   protected back(): void {
     const repositoryId = this.route.snapshot.paramMap.get('repositoryId');
@@ -390,29 +356,39 @@ export class NoteDetailPageComponent implements OnInit, OnDestroy {
     if (!note) return;
     this.saving.set(true);
     const files = [...this.newAttachments(), ...this.newImages().map((image) => image.file)];
-    this.noteFacade.update(note.id, {
-      title: this.form.controls.title.value.trim(),
-      content: this.form.controls.content.value.trim(),
-      tasks: this.tasks(),
-      links: this.links(),
-      retainedFileIds: this.existingFiles().map((file) => file.id),
-    }, files).pipe(finalize(() => this.saving.set(false))).subscribe({
-      next: (response) => {
-        if (response.data) this.setNote(response.data);
-        this.newAttachments.set([]);
-        this.newImages().forEach((image) => URL.revokeObjectURL(image.previewUrl));
-        this.newImages.set([]);
-        if (closeEditor) {
-          this.editing.set(false);
-          this.notifications.success('Notas', NOTES_MESSAGES.UPDATE_SUCCESS);
-        }
-        this.loadFileUrls();
-      },
-      error: (error: HttpErrorResponse) => {
-        this.notifications.error('Notas', getApiErrorNotificationMessage(error, NOTES_MESSAGES.SAVE_ERROR));
-        if (!closeEditor) this.tasks.set(note.tasks ?? []);
-      },
-    });
+    this.noteFacade
+      .update(
+        note.id,
+        {
+          title: this.form.controls.title.value.trim(),
+          content: this.form.controls.content.value.trim(),
+          tasks: this.tasks(),
+          links: this.links(),
+          retainedFileIds: this.existingFiles().map((file) => file.id),
+        },
+        files,
+      )
+      .pipe(finalize(() => this.saving.set(false)))
+      .subscribe({
+        next: (response) => {
+          if (response.data) this.setNote(response.data);
+          this.newAttachments.set([]);
+          this.newImages().forEach((image) => URL.revokeObjectURL(image.previewUrl));
+          this.newImages.set([]);
+          if (closeEditor) {
+            this.editing.set(false);
+            this.notifications.success('Notas', NOTES_MESSAGES.UPDATE_SUCCESS);
+          }
+          this.loadFileUrls();
+        },
+        error: (error: HttpErrorResponse) => {
+          this.notifications.error(
+            'Notas',
+            getApiErrorNotificationMessage(error, NOTES_MESSAGES.SAVE_ERROR),
+          );
+          this.setNote(note);
+        },
+      });
   }
 
   private setNote(note: NoteModel): void {
@@ -421,35 +397,48 @@ export class NoteDetailPageComponent implements OnInit, OnDestroy {
     this.form.setValue({ title: note.title, content: note.content });
     this.tasks.set(normalized.tasks);
     this.links.set(note.links ?? []);
-    this.existingFiles.set(note.files.map((file) => ({ ...file, isImage: this.isImageName(file.name) })));
+    this.existingFiles.set(
+      note.files.map((file) => ({ ...file, isImage: this.isImageName(file.name) })),
+    );
   }
 
   private loadFileUrls(): void {
     const files = this.existingFiles();
     if (!files.length) return;
-    forkJoin(files.map((file) => this.noteFacade.downloadFile(file.id).pipe(
-      map((response) => ({ id: file.id, url: response.data?.url })),
-      catchError(() => of({ id: file.id, url: undefined })),
-    ))).subscribe({
-      next: (urls) => {
-        this.existingFiles.update((items) => items.map((item) => ({
-          ...item, url: urls.find((entry) => entry.id === item.id)?.url,
-        })));
-        if (urls.some((item) => !item.url)) {
-          this.notifications.warn('Notas', 'Algunos archivos no pudieron cargarse. Puedes reintentar sin perder los demás.');
-        }
-      },
+    forkJoin(
+      files.map((file) =>
+        this.noteFacade
+          .downloadFile(file.id)
+          .pipe(map((response) => ({ id: file.id, url: response.data?.url }))),
+      ),
+    ).subscribe({
+      next: (urls) =>
+        this.existingFiles.update((items) =>
+          items.map((item) => ({
+            ...item,
+            url: urls.find((entry) => entry.id === item.id)?.url,
+          })),
+        ),
+      error: () => of(null),
     });
   }
 
   private appendFiles(files: File[], images: boolean): void {
-    const valid = files.filter((file) => file.size <= MAX_FILE_SIZE);
-    const available = MAX_NOTE_FILES - this.existingFiles().length - this.newAttachments().length - this.newImages().length;
+    const valid = files.filter((file) => file.size <= NOTE_LIMITS.MAX_FILE_SIZE_BYTES);
+    const available =
+      NOTE_LIMITS.MAX_FILES -
+      this.existingFiles().length -
+      this.newAttachments().length -
+      this.newImages().length;
     const accepted = valid.slice(0, Math.max(0, available));
-    if (accepted.length < files.length) this.notifications.warn('Notas', 'Sólo se admiten 5 archivos de hasta 50 MB.');
+    if (accepted.length < files.length)
+      this.notifications.warn('Notas', 'Sólo se admiten 5 archivos de hasta 50 MB.');
     if (images) {
       const drafts = accepted.map((file) => ({
-        id: crypto.randomUUID(), file, previewUrl: URL.createObjectURL(file), edited: false,
+        id: crypto.randomUUID(),
+        file,
+        previewUrl: URL.createObjectURL(file),
+        edited: false,
       }));
       this.newImages.update((current) => [...current, ...drafts]);
       if (drafts[0]) this.imageBeingEdited.set(drafts[0]);
@@ -460,20 +449,5 @@ export class NoteDetailPageComponent implements OnInit, OnDestroy {
 
   private isImageName(name: string): boolean {
     return /\.(jpe?g|png|webp)$/i.test(name);
-  }
-
-  private normalizeUrl(value: string): string {
-    const trimmed = value.trim();
-    if (!trimmed) return '';
-    return /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
-  }
-
-  private isValidUrl(value: string): boolean {
-    try {
-      const url = new URL(value);
-      return url.protocol === 'http:' || url.protocol === 'https:';
-    } catch {
-      return false;
-    }
   }
 }

@@ -5,12 +5,16 @@ import { UpdateBinnacleCommand } from './update-binnacle.command';
 import { BINNACLE_MESSAGES } from '@modules/binnacles/application/constants/binnacle-messages.constants';
 import { BinnacleResponseMapper } from '@modules/binnacles/application/mappers/binnacle-response.mapper';
 import { BinnacleRepository } from '@modules/binnacles/domain/repositories/binnacle.repository';
+import { BinnacleContentNormalizerService } from '@modules/binnacles/application/services/binnacle-content-normalizer.service';
+import { BinnacleTitlePolicyService } from '@modules/binnacles/application/services/binnacle-title-policy.service';
 
 @CommandHandler(UpdateBinnacleCommand)
 export class UpdateBinnacleHandler implements ICommandHandler<UpdateBinnacleCommand> {
   constructor(
     @Inject(BinnacleRepository)
     private readonly binnacleRepository: BinnacleRepository,
+    private readonly contentNormalizer: BinnacleContentNormalizerService,
+    private readonly titlePolicy: BinnacleTitlePolicyService,
   ) {}
 
   async execute(command: UpdateBinnacleCommand) {
@@ -24,18 +28,17 @@ export class UpdateBinnacleHandler implements ICommandHandler<UpdateBinnacleComm
       throw new ForbiddenException(BINNACLE_MESSAGES.FORBIDDEN);
     }
 
+    const normalizedName = await this.titlePolicy.ensureUnique(
+      command.userId,
+      command.dto.name,
+      command.id,
+    );
+
     const updated = await this.binnacleRepository.update(command.id, {
-      name: command.dto.name.trim(),
+      name: normalizedName,
       content: command.dto.content.trim(),
-      tasks: command.dto.tasks.map((task) => ({
-        id: task.id,
-        title: task.title.trim(),
-        completed: task.completed,
-      })),
-      links: command.dto.links.map((link) => ({
-        id: link.id,
-        url: link.url.trim(),
-      })),
+      tasks: this.contentNormalizer.tasks(command.dto.tasks),
+      links: this.contentNormalizer.links(command.dto.links),
       updatedBy: command.userId,
     });
 

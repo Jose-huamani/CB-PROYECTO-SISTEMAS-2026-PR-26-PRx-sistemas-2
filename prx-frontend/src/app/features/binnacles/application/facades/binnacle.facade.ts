@@ -1,6 +1,6 @@
 import { Injectable, inject } from '@angular/core';
 import { Observable, finalize, tap } from 'rxjs';
-import { BinnacleApi } from '@features/binnacles/infrastructure/api/binnacle.api';
+import { BinnacleApiContract } from '@features/binnacles/domain/contracts/binnacle-api.contract';
 import { BinnacleStore } from '@features/binnacles/infrastructure/store/binnacle.store';
 import { BinnacleModel } from '@features/binnacles/domain/models/binnacle.model';
 import { ApiResponseModel } from '@shared/models/api-response.model';
@@ -12,7 +12,7 @@ import { UpdateBinnacleRequest } from '@features/binnacles/domain/requests/updat
   providedIn: 'root',
 })
 export class BinnacleFacade {
-  private readonly binnacleApi = inject(BinnacleApi);
+  private readonly binnacleApi = inject(BinnacleApiContract);
   private readonly binnacleStore = inject(BinnacleStore);
 
   readonly binnacles = this.binnacleStore.binnacles;

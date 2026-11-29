@@ -18,6 +18,8 @@ import { UI_MESSAGES } from '@shared/constants/ui-messages.constants';
 import { NOTES_MESSAGES } from '@features/notes/constants/notes-messages.constants';
 import { NoteImageEditorComponent } from '@features/notes/presentation/components/note-image-editor/note-image-editor.component';
 import { AppConfirmService } from '@core/services/confirm-dialog.service';
+import { WebLinkService } from '@shared/services/web-link.service';
+import { NOTE_LIMITS } from '@features/notes/constants/note-limits.constants';
 
 interface CreateNoteFormModel {
   title: string;
@@ -35,10 +37,6 @@ interface NoteImageDraft {
   previewUrl: string;
   edited: boolean;
 }
-
-const MAX_NOTE_FILES = 5;
-const MAX_FILE_SIZE = 50 * 1024 * 1024;
-const EDITABLE_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 
 @Component({
   selector: 'app-create-note-page',
@@ -62,6 +60,7 @@ export class CreateNotePageComponent implements OnDestroy {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly confirmService = inject(AppConfirmService);
+  private readonly webLinks = inject(WebLinkService);
 
   protected readonly form = new FormGroup({});
   protected readonly fields: FormlyFieldConfig[] = buildCreateNoteFormFields();
@@ -198,7 +197,8 @@ export class CreateNotePageComponent implements OnDestroy {
     if (!file) return;
     this.confirmService.confirmDelete(
       NOTES_MESSAGES.CONFIRM_REMOVE_FILE.replace('{name}', file.name),
-      () => this.attachmentFiles.update((files) => files.filter((_, fileIndex) => fileIndex !== index)),
+      () =>
+        this.attachmentFiles.update((files) => files.filter((_, fileIndex) => fileIndex !== index)),
     );
   }
 
@@ -238,6 +238,10 @@ export class CreateNotePageComponent implements OnDestroy {
       images.map((image) => (image.id === current.id ? updated : image)),
     );
     this.imageBeingEdited.set(null);
+    this.notificationService.info(
+      'Imagen preparada',
+      'La edición se aplicó. Guarda la nota para confirmar los cambios.',
+    );
   }
 
   protected closeImageEditor(): void {
@@ -253,12 +257,12 @@ export class CreateNotePageComponent implements OnDestroy {
   }
 
   protected addLink(): void {
-    const url = this.normalizeUrl(this.newLinkUrl);
+    const url = this.webLinks.normalize(this.newLinkUrl);
     if (!url) {
       return;
     }
 
-    if (!this.isValidUrl(url)) {
+    if (!this.webLinks.isValid(url)) {
       this.notificationService.warn('Notas', 'Ingresa una URL válida.');
       return;
     }
@@ -283,11 +287,7 @@ export class CreateNotePageComponent implements OnDestroy {
     });
   }
 
-  private createNote(
-    repositoryId: number,
-    request: CreateNoteRequest,
-    files: File[],
-  ): void {
+  private createNote(repositoryId: number, request: CreateNoteRequest, files: File[]): void {
     this.noteFacade
       .create(repositoryId, request, files)
       .pipe(
@@ -352,7 +352,7 @@ export class CreateNotePageComponent implements OnDestroy {
 
   private addImages(files: File[]): void {
     const validFiles = files.filter((file) => {
-      if (!EDITABLE_IMAGE_TYPES.includes(file.type)) {
+      if (!NOTE_LIMITS.EDITABLE_IMAGE_TYPES.some((type) => type === file.type)) {
         this.notificationService.warn('Notas', 'Solo puedes editar imágenes JPG, PNG o WEBP.');
         return false;
       }
@@ -376,7 +376,7 @@ export class CreateNotePageComponent implements OnDestroy {
   }
 
   private appendWithinLimit(files: File[], append: (accepted: File[]) => void): void {
-    const available = MAX_NOTE_FILES - this.attachmentFiles().length - this.images().length;
+    const available = NOTE_LIMITS.MAX_FILES - this.attachmentFiles().length - this.images().length;
     if (available <= 0) {
       this.notificationService.warn('Notas', 'La nota permite un máximo de 5 archivos e imágenes.');
       return;
@@ -394,29 +394,11 @@ export class CreateNotePageComponent implements OnDestroy {
   }
 
   private validateFileSize(file: File): boolean {
-    if (file.size <= MAX_FILE_SIZE) {
+    if (file.size <= NOTE_LIMITS.MAX_FILE_SIZE_BYTES) {
       return true;
     }
 
     this.notificationService.warn('Notas', `El archivo ${file.name} supera el límite de 50 MB.`);
     return false;
-  }
-
-  private normalizeUrl(value: string): string {
-    const trimmed = value.trim();
-    if (!trimmed) {
-      return '';
-    }
-
-    return /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
-  }
-
-  private isValidUrl(value: string): boolean {
-    try {
-      const url = new URL(value);
-      return url.protocol === 'http:' || url.protocol === 'https:';
-    } catch {
-      return false;
-    }
   }
 }

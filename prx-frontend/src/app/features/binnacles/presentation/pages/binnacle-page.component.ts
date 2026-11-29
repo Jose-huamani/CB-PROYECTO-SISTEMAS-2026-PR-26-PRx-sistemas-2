@@ -20,6 +20,7 @@ import {
 } from '@shared/utils/api-notification.util';
 import { AppPaginationComponent } from '@shared/ui/components/app-pagination/app-pagination.component';
 import { CreateBinnacleRequest } from '@features/binnacles/domain/requests/create-binnacle.request';
+import { WebLinkService } from '@shared/services/web-link.service';
 
 interface CreateBinnacleFormValue {
   name: string;
@@ -57,6 +58,7 @@ export class BinnaclePageComponent {
   private readonly notificationService = inject(NotificationService);
   private readonly confirmService = inject(AppConfirmService);
   private readonly router = inject(Router);
+  private readonly webLinks = inject(WebLinkService);
 
   protected readonly form = new FormGroup({});
   protected readonly fields: FormlyFieldConfig[] = buildCreateBinnacleFormFields();
@@ -166,12 +168,12 @@ export class BinnaclePageComponent {
   }
 
   protected addLink(): boolean {
-    const url = this.normalizeUrl(this.newLinkUrl);
+    const url = this.webLinks.normalize(this.newLinkUrl);
     if (!url) {
       return true;
     }
 
-    if (!this.isValidUrl(url)) {
+    if (!this.webLinks.isValid(url)) {
       this.notificationService.warn('Bitácora', 'Ingresa una URL válida.');
       return false;
     }
@@ -250,23 +252,5 @@ export class BinnaclePageComponent {
   private markFormAsTouched(): void {
     this.form.markAllAsTouched();
     this.form.updateValueAndValidity();
-  }
-
-  private normalizeUrl(value: string): string {
-    const trimmed = value.trim();
-    if (!trimmed) {
-      return '';
-    }
-
-    return /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
-  }
-
-  private isValidUrl(value: string): boolean {
-    try {
-      const url = new URL(value);
-      return url.protocol === 'http:' || url.protocol === 'https:';
-    } catch {
-      return false;
-    }
   }
 }

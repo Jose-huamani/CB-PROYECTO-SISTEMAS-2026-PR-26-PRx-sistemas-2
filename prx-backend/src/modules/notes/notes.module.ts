@@ -15,28 +15,40 @@ import { UpdateNoteHandler } from '@modules/notes/application/commands/update-no
 import { GetNotesHandler } from '@modules/notes/application/queries/get-notes/get-notes.handler';
 import { GetNoteByIdHandler } from '@modules/notes/application/queries/get-note-by-id/get-note-by-id.handler';
 import { GetNoteFileDownloadUrlHandler } from '@modules/notes/application/queries/get-note-file-download-url/get-note-file-download-url.handler';
-import { NoteMediaStorageService } from '@modules/notes/application/services/note-media-storage.service';
+import { NoteAccessPolicyService } from '@modules/notes/application/services/note-access-policy.service';
+import { NoteFileService } from '@modules/notes/application/services/note-file.service';
+import { NotePayloadParserService } from '@modules/notes/application/services/note-payload-parser.service';
+import { NoteTitlePolicyService } from '@modules/notes/application/services/note-title-policy.service';
+import { NoteStoragePort } from '@modules/notes/domain/ports/note-storage.port';
+import { TigrisNoteStorageAdapter } from '@modules/notes/infrastructure/storage/tigris-note-storage.adapter';
 
 @Module({
-    imports: [CqrsModule, RepositoriesModule],
-    controllers: [NotesController],
-    providers: [
-        NoteMediaStorageService,
-        CreateNoteHandler,
-        DeleteNoteHandler,
-        UpdateNoteHandler,
-        GetNotesHandler,
-        GetNoteByIdHandler,
-        GetNoteFileDownloadUrlHandler,
-        {
-            provide: NoteRepository,
-            useClass: PrismaNoteRepository,
-        },
-        {
-            provide: NoteFileRepository,
-            useClass: PrismaNoteFileRepository,
-        },
-    ],
-    exports: [NoteRepository, NoteFileRepository],
+  imports: [CqrsModule, RepositoriesModule],
+  controllers: [NotesController],
+  providers: [
+    CreateNoteHandler,
+    DeleteNoteHandler,
+    UpdateNoteHandler,
+    GetNotesHandler,
+    GetNoteByIdHandler,
+    GetNoteFileDownloadUrlHandler,
+    NoteAccessPolicyService,
+    NoteFileService,
+    NotePayloadParserService,
+    NoteTitlePolicyService,
+    {
+      provide: NoteRepository,
+      useClass: PrismaNoteRepository,
+    },
+    {
+      provide: NoteFileRepository,
+      useClass: PrismaNoteFileRepository,
+    },
+    {
+      provide: NoteStoragePort,
+      useClass: TigrisNoteStorageAdapter,
+    },
+  ],
+  exports: [NoteRepository, NoteFileRepository],
 })
-export class NotesModule { }
+export class NotesModule {}

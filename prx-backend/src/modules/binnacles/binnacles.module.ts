@@ -8,6 +8,8 @@ import { PrismaBinnacleRepository } from '@modules/binnacles/infrastructure/pers
 import { BinnaclesController } from '@modules/binnacles/presentation/controllers/binnacles.controllers';
 import { Module } from '@nestjs/common';
 import { CqrsModule } from '@nestjs/cqrs';
+import { BinnacleContentNormalizerService } from '@modules/binnacles/application/services/binnacle-content-normalizer.service';
+import { BinnacleTitlePolicyService } from '@modules/binnacles/application/services/binnacle-title-policy.service';
 
 @Module({
   imports: [CqrsModule],
@@ -18,6 +20,8 @@ import { CqrsModule } from '@nestjs/cqrs';
     GetMeBinnaclesHandler,
     GetBinnacleByIdHandler,
     UpdateBinnacleHandler,
+    BinnacleContentNormalizerService,
+    BinnacleTitlePolicyService,
     {
       provide: BinnacleRepository,
       useClass: PrismaBinnacleRepository,

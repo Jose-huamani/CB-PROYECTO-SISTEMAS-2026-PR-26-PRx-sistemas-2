@@ -10,4 +10,5 @@ export const BINNACLE_MESSAGES = {
   },
   NOT_FOUND: 'Bitácora no encontrada',
   FORBIDDEN: 'No tienes permiso para acceder a esta bitácora',
+  DUPLICATE_NAME: 'Ya tienes una bitácora creada con este título.',
 };

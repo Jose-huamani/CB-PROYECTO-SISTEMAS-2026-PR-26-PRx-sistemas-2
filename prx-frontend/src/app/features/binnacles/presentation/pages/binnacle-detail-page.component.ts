@@ -19,6 +19,7 @@ import {
   BinnacleTaskModel,
 } from '@features/binnacles/domain/models/binnacle.model';
 import { getApiErrorNotificationMessage } from '@shared/utils/api-notification.util';
+import { WebLinkService } from '@shared/services/web-link.service';
 
 @Component({
   selector: 'app-binnacle-detail-page',
@@ -32,6 +33,7 @@ export class BinnacleDetailPageComponent implements OnInit {
   private readonly router = inject(Router);
   private readonly binnacleFacade = inject(BinnacleFacade);
   private readonly notifications = inject(NotificationService);
+  private readonly webLinks = inject(WebLinkService);
 
   protected readonly binnacle = signal<BinnacleModel | null>(null);
   protected readonly loading = signal(true);
@@ -179,11 +181,11 @@ export class BinnacleDetailPageComponent implements OnInit {
   }
 
   protected addLink(): boolean {
-    const url = this.normalizeUrl(this.newLinkUrl);
+    const url = this.webLinks.normalize(this.newLinkUrl);
     if (!url) {
       return true;
     }
-    if (!this.isValidUrl(url)) {
+    if (!this.webLinks.isValid(url)) {
       this.notifications.warn('Bitácora', 'Ingresa una URL válida.');
       return false;
     }
@@ -211,22 +213,5 @@ export class BinnacleDetailPageComponent implements OnInit {
     this.form.setValue({ name: normalized.name, content: normalized.content });
     this.tasks.set(normalized.tasks);
     this.links.set(normalized.links);
-  }
-
-  private normalizeUrl(value: string): string {
-    const trimmed = value.trim();
-    if (!trimmed) {
-      return '';
-    }
-    return /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
-  }
-
-  private isValidUrl(value: string): boolean {
-    try {
-      const url = new URL(value);
-      return url.protocol === 'http:' || url.protocol === 'https:';
-    } catch {
-      return false;
-    }
   }
 }

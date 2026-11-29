@@ -4,6 +4,11 @@ import { PaginatedResponseDto } from '@shared/application/dto/paginated-response
 export abstract class BinnacleRepository {
   abstract create(entity: BinnacleEntity): Promise<BinnacleEntity>;
   abstract findById(id: number): Promise<BinnacleEntity | null>;
+  abstract findActiveByUserIdAndName(
+    userId: number,
+    name: string,
+    excludeId?: number,
+  ): Promise<BinnacleEntity | null>;
   abstract update(
     id: number,
     data: {
